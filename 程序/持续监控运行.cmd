@@ -7,7 +7,7 @@ if not exist ".venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
-echo 本入口与上层“开始答题.cmd”相同：自动完成 1-15 套、每套 3 轮。
+echo 本入口与上层“开始答题.cmd”相同：按 config.json 的套题范围和目标轮次运行。
 echo.
-".venv\Scripts\python.exe" "持续监控.py" --sets 1-15 --target-rounds 3
+".venv\Scripts\python.exe" "持续监控.py"
 pause

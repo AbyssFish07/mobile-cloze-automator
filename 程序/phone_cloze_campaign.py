@@ -32,6 +32,7 @@ from phone_cloze_fast import (
     capture_debug,
     page_kind,
 )
+from settings import load_settings
 
 ROOT = Path(__file__).resolve().parent
 TASK_RE = re.compile(r"^\s*(\d{1,2})-")
@@ -178,7 +179,7 @@ class CampaignRunner:
         progress: CampaignProgress,
         set_numbers: Iterable[int],
         *,
-        target_rounds: int = 3,
+        target_rounds: int | None = None,
         max_retries: int = 3,
         max_questions: int = 10,
         logger: Callable[[str], None] = print,
@@ -187,7 +188,9 @@ class CampaignRunner:
         self.device = runner.device
         self.progress = progress
         self.set_numbers = list(set_numbers)
-        self.target_rounds = target_rounds
+        self.target_rounds = (
+            target_rounds if target_rounds is not None else load_settings()["target_rounds"]
+        )
         self.max_retries = max_retries
         self.max_questions = max_questions
         self.log = logger
@@ -423,14 +426,15 @@ class CampaignRunner:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    settings = load_settings()
     parser = argparse.ArgumentParser(description="自动完成多套强化练习并核验累计轮次")
     parser.add_argument("--adb", help="adb.exe 路径；默认使用项目内 ADB")
     parser.add_argument("--serial", help="手机序列号；只有一台设备时可省略")
     parser.add_argument("--ollama", default=DEFAULT_OLLAMA_URL)
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--model-timeout", type=int, default=180)
-    parser.add_argument("--sets", type=parse_set_numbers, default=parse_set_numbers("1-15"))
-    parser.add_argument("--target-rounds", type=int, default=3)
+    parser.add_argument("--sets", type=parse_set_numbers, default=parse_set_numbers(settings["sets"]))
+    parser.add_argument("--target-rounds", type=int, default=settings["target_rounds"])
     parser.add_argument("--retries", type=int, default=3)
     parser.add_argument("--max-questions", type=int, default=10)
     parser.add_argument("--progress", type=Path, default=ROOT / "强化训练进度.json")

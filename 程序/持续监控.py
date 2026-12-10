@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,6 +21,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from phone_cloze_agent import AgentError, find_adb  # noqa: E402
+from settings import load_settings  # noqa: E402
 
 PYTHON = ROOT / ".venv" / "Scripts" / "python.exe"
 CAMPAIGN = ROOT / "phone_cloze_campaign.py"
@@ -122,26 +124,29 @@ def device_ready() -> tuple[bool, str]:
     return False, f"手机当前状态为 {state}，暂不可用。"
 
 
-def ollama_ready(base_url: str, model: str) -> tuple[bool, str]:
-    """确认 Ollama 服务在运行且目标模型已安装。"""
+def pick_ollama_model(base_url: str, preferred: str) -> tuple[str | None, str]:
+    """返回 Ollama 中实际可用的模型名：优先 preferred，其次同系列的已装模型。"""
     url = base_url.rstrip("/") + "/api/tags"
     try:
         with urllib.request.urlopen(url, timeout=2) as response:
             payload = json.load(response)
     except Exception:
-        return False, "没有检测到本地 Ollama"
+        return None, "没有检测到本地 Ollama"
     names: set[str] = set()
     for item in payload.get("models", []) or []:
         for key in ("name", "model"):
             value = item.get(key)
             if isinstance(value, str):
                 names.add(value)
-    if model in names or f"{model}:latest" in names:
-        return True, ""
-    base = model.split(":", 1)[0]
-    if any(name == base or name.startswith(base + ":") for name in names):
-        return True, ""
-    return False, f"Ollama 中没有模型 {model}"
+    if preferred in names or f"{preferred}:latest" in names:
+        return preferred, ""
+    base = preferred.split(":", 1)[0]
+    candidates = sorted(
+        name for name in names if name == base or name.startswith(base + ":")
+    )
+    if candidates:
+        return candidates[0], ""
+    return None, f"Ollama 中没有模型 {preferred}"
 
 
 def progress_summary(total_sets: int, target: int) -> str:
@@ -205,9 +210,10 @@ FATAL_HINTS = {
 
 def main(argv: list[str] | None = None) -> int:
     global ADB, SERIAL
+    settings = load_settings()
     parser = argparse.ArgumentParser(description="自动完成 1-15 套强化练习的守护入口")
-    parser.add_argument("--sets", default="1-15")
-    parser.add_argument("--target-rounds", type=int, default=3)
+    parser.add_argument("--sets", default=settings["sets"])
+    parser.add_argument("--target-rounds", type=int, default=settings["target_rounds"])
     parser.add_argument("--serial", help="手机序列号；只有一台设备时省略")
     parser.add_argument("--max-restarts", type=int, default=40)
     parser.add_argument("--no-model", action="store_true", help="强制不调用 Ollama")
@@ -243,8 +249,12 @@ def main(argv: list[str] | None = None) -> int:
 
     use_model = not args.no_model
     if use_model:
-        ok, reason = ollama_ready(args.ollama_url, args.model)
-        if not ok:
+        picked, reason = pick_ollama_model(args.ollama_url, args.model)
+        if picked:
+            if picked != args.model:
+                log(f"使用本地模型 {picked}。")
+            args.model = picked
+        else:
             log(f"{reason}，自动改用无模型模式（速度会慢一些）。")
             use_model = False
 
@@ -258,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
             return 3
 
         command = [
-            str(PYTHON), str(CAMPAIGN),
+            str(PYTHON), "-u", str(CAMPAIGN),
             "--sets", args.sets, "--target-rounds", str(args.target_rounds),
             "--model", args.model, "--ollama", args.ollama_url,
         ]
@@ -267,9 +277,14 @@ def main(argv: list[str] | None = None) -> int:
         if not use_model:
             command += ["--no-model"]
 
+        env = os.environ.copy()
+        env["PYTHONUNBUFFERED"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+
         log(f"启动批量任务（{progress_summary(total, args.target_rounds)}）。")
         process = subprocess.Popen(
-            command, cwd=str(ROOT),
+            command, cwd=str(ROOT), env=env,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
         )

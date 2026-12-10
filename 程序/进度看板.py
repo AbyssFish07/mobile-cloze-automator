@@ -16,11 +16,11 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from settings import count_sets, load_settings
+
 ROOT = Path(__file__).resolve().parent
 PROGRESS = ROOT / "强化训练进度.json"
 LOG = ROOT / "运行日志.txt"
-TARGET_ROUNDS = 3
-TOTAL_SETS = 15
 PORT = 8765
 
 PAGE = r"""<!DOCTYPE html>
@@ -120,7 +120,7 @@ PAGE = r"""<!DOCTYPE html>
 </div>
 
 <script>
-const TARGET = 3, TOTAL = 15;
+const TARGET = __TARGET__, TOTAL = __TOTAL__;
 
 function fmtTime(value){
   if(!value) return "—";
@@ -141,7 +141,8 @@ function render(data){
     const ok = rounds >= TARGET;
     if(ok) doneSets++;
     const active = current === i && !ok;
-    const pips = [1,2,3].map(n => `<i class="${n <= rounds ? "on" : ""}"></i>`).join("");
+    const pips = Array.from({length: TARGET}, (_, idx) => idx + 1)
+      .map(n => `<i class="${n <= rounds ? "on" : ""}"></i>`).join("");
     const tag = ok ? '<span class="tag ok">已完成</span>'
               : active ? '<span class="tag run">进行中</span>'
               : rounds > 0 ? '<span class="tag">待补足</span>' : '<span class="tag">未开始</span>';
@@ -249,7 +250,12 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
         if self.path in {"/", "/index.html"}:
-            payload = PAGE.encode("utf-8")
+            settings = load_settings()
+            page = (
+                PAGE.replace("__TARGET__", str(settings["target_rounds"]))
+                .replace("__TOTAL__", str(count_sets(settings["sets"])))
+            )
+            payload = page.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
