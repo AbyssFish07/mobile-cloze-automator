@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import threading
@@ -184,7 +185,7 @@ function render(data){
     logEl.scrollTop = logEl.scrollHeight;
     document.getElementById("logAge").textContent = data.log_updated_at ? `更新于 ${fmtTime(data.log_updated_at)}` : "";
   }else{
-    logEl.textContent = "暂无日志；使用“持续监控运行.cmd”启动时才会写入日志。";
+    logEl.textContent = "暂无日志；使用根目录“开始答题.cmd”启动时才会写入日志。";
   }
 }
 
@@ -264,15 +265,21 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     url = f"http://127.0.0.1:{PORT}/"
+    open_browser = (
+        "--no-browser" not in sys.argv[1:]
+        and os.environ.get("PROGRESS_BOARD_NO_BROWSER") != "1"
+    )
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
         print(f"端口 {PORT} 已被占用；看板可能已在运行，直接打开 {url}", file=sys.stderr)
-        webbrowser.open(url)
+        if open_browser:
+            webbrowser.open(url)
         return 0
     print(f"进度看板已启动：{url}")
     print("关闭此窗口即停止看板（不影响批量答题）。")
-    threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    if open_browser:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
